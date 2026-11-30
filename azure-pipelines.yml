@@ -1,0 +1,69 @@
+# SUTA-LANGUES quality gate — Azure DevOps is the execution plane.
+# GitHub remains a source-code repository only.
+# Modèle : mission-maestro/azure-pipelines.yml (pipeline n° 44 maestro-quality).
+# Lancement MANUEL au départ (pas de double CI ni d'usage non validé).
+# Après un premier run Azure vérifié, activer les déclencheurs branche/PR.
+trigger: none
+pr: none
+
+name: suta-langues-quality-$(Date:yyyyMMdd)$(Rev:.r)
+
+pool:
+  vmImage: ubuntu-22.04
+
+variables:
+  CI: 'true'
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
+
+jobs:
+  - job: quality
+    displayName: 'Install, compile, tests, build'
+    timeoutInMinutes: 20
+    steps:
+      - checkout: self
+        clean: true
+
+      # pyproject.toml : requires-python >= 3.11 ; Dockerfile : python:3.11-slim
+      - task: UsePythonVersion@0
+        displayName: 'Python 3.11'
+        inputs:
+          versionSpec: '3.11'
+
+      # Pas de fichier de verrouillage dans le dépôt : installation bornée par
+      # les contraintes de pyproject.toml (extra "test", sans l'extra "asr" lourd).
+      - bash: |
+          set -euo pipefail
+          python -m venv .venv
+          . .venv/bin/activate
+          for attempt in 1 2 3; do
+            if pip install --no-cache-dir -e '.[test]'; then
+              pip freeze
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "##vso[task.logissue type=error]pip install failed after three attempts"
+              exit 1
+            fi
+            sleep $((attempt * 10))
+          done
+        displayName: 'Install dependencies (.[test]) with bounded retries'
+
+      # maliba_service.py dépend de maliba_ai (non déclaré) : compilation seule.
+      - bash: |
+          set -euo pipefail
+          . .venv/bin/activate
+          python -m compileall -q src maliba_service.py tests
+        displayName: 'Syntax check (compileall)'
+
+      - bash: |
+          set -euo pipefail
+          . .venv/bin/activate
+          python -m pytest -v
+        displayName: 'Unit and API tests (pytest)'
+
+      - bash: |
+          set -euo pipefail
+          . .venv/bin/activate
+          pip wheel --no-deps --no-cache-dir -w dist .
+          ls -l dist
+        displayName: 'Build wheel (hatchling)'
