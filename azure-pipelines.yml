@@ -1,10 +1,19 @@
 # SUTA-LANGUES quality gate — Azure DevOps is the execution plane.
 # GitHub remains a source-code repository only.
 # Modèle : mission-maestro/azure-pipelines.yml (pipeline n° 44 maestro-quality).
-# Lancement MANUEL au départ (pas de double CI ni d'usage non validé).
-# Après un premier run Azure vérifié, activer les déclencheurs branche/PR.
-trigger: none
-pr: none
+# Déclencheurs activés après les runs Azure vérifiés #13337 et #16772 :
+# chaque push sur main et chaque PR vers main lancent le contrôle qualité.
+trigger:
+  batch: true
+  branches:
+    include:
+      - main
+
+pr:
+  autoCancel: true
+  branches:
+    include:
+      - main
 
 name: suta-langues-quality-$(Date:yyyyMMdd)$(Rev:.r)
 
